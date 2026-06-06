@@ -1,0 +1,32 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: weather-gateway
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: eg
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+    allowedRoutes:
+      namespaces:
+        from: All
+---
+# Service to expose Gateway as NodePort (similar to nginx ingress setup)
+apiVersion: v1
+kind: Service
+metadata:
+  name: envoy-gateway-nodeport
+  namespace: envoy-gateway-system
+spec:
+  type: NodePort
+  selector:
+    gateway.envoyproxy.io/owning-gateway-name: weather-gateway
+    gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+  ports:
+  - name: http
+    port: 80
+    targetPort: 10080
+    nodePort: 30458  # Different from current ingress port (30457) to run side-by-side
+    protocol: TCP
