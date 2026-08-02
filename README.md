@@ -1,14 +1,18 @@
 # Gateway API Migration Guide
 
 ## Overview
-This project manages the migration from Kubernetes Ingress to Gateway API for weather website services running on a self-hosted Kubernetes cluster (v1.33).
+This project manages the migration from Kubernetes Ingress to Gateway API for weather website
+services running on a self-hosted Kubernetes cluster. Designed to be reused across cluster
+generations — see **Cluster History** below.
 
 **Migration Status**: Deployed and ready for testing
 
 ## Quick Reference
 
-**Gateway API Endpoint**: `http://192.168.100.204:30458`
-**Ingress Endpoint** (current): `http://192.168.100.204:30457`
+**Gateway API NodePort**: `30458` (constant across clusters)  
+**Control-plane IP**: varies by cluster — see Cluster History  
+**Gateway API Endpoint (v1.36)**: `http://192.168.100.208:30458`  
+**Gateway API Endpoint (v1.33)**: `http://192.168.100.204:30458`
 
 | Website | Hostname | Status |
 |---------|----------|--------|
@@ -18,10 +22,19 @@ This project manages the migration from Kubernetes Ingress to Gateway API for we
 | Naperville Weather (.net) | napervilleweather.net | Ready |
 | Sanibel Captiva Weather (old) | old.sancapweather.com | Ready |
 | Sanibel Captiva Weather | sancapweather.com | Ready |
+| kuard (hello-world) | kuard.kozik.net | Ready (v1.36 only) |
 
-**Testing**: Run the curl commands in Phase 2 (line 169) to verify each site works through the new Gateway.
+**Testing**: `curl -H "Host: <hostname>" http://<node-ip>:30458/`
 
-**Migration**: Update Cloudflare tunnel routes one at a time from port 30457 → 30458.
+**Migration**: Update Cloudflare tunnel routes one hostname at a time, pointing to the new
+cluster's node IP on port 30458. Rollback = point back to old cluster IP.
+
+## Cluster History
+
+| Cluster | Nodes | Control-plane IP | Gateway API CRDs | Envoy Gateway | Deployed |
+|---------|-------|-----------------|-----------------|---------------|----------|
+| knode204-v133 | knode204–207 | 192.168.100.204 | v1.2.1 | v1.2.4 | 2025-11 |
+| knode208-v136 | knode208–211 | 192.168.100.208 | v1.5.1 | v1.5.1 | 2026-06 |
 
 ## Why Gateway API?
 
@@ -76,13 +89,15 @@ Envoy Gateway was chosen for several key reasons:
 gatewayapi/
 ├── README.md                              # This file
 ├── controller/                            # Controller installation files
-│   ├── envoy-gateway-v1.2.4-install.yaml # Envoy Gateway installation (v1.2.4)
-│   └── gatewayclass.yaml                  # GatewayClass definition
+│   ├── envoy-gateway-v1.2.4-install.yaml # Envoy Gateway (v1.2.4 — used on v1.33 cluster)
+│   ├── envoy-gateway-v1.5.1-install.yaml # Envoy Gateway (v1.5.1 — used on v1.36 cluster)
+│   └── gatewayclass.yaml                  # GatewayClass definition (unchanged across clusters)
 ├── gateway/
-│   └── weather-gateway.yaml              # Gateway resource + NodePort service
+│   └── weather-gateway.yaml              # Gateway resource + NodePort service (port 30458)
 ├── routes/                                # HTTPRoute resources
 │   ├── chwcom-httproute.yaml
 │   ├── chwnet-httproute.yaml
+│   ├── kuard-httproute.yaml               # hello-world sanity check (kuard.kozik.net)
 │   ├── nwcom-httproute.yaml
 │   ├── nwnet-httproute.yaml
 │   ├── phpmyadmin-httproute.yaml
@@ -107,10 +122,11 @@ gatewayapi/
 ### Step 1: Install Gateway API CRDs
 
 The Gateway API requires Custom Resource Definitions (CRDs) for Gateway, HTTPRoute, etc.
+Check https://github.com/kubernetes-sigs/gateway-api/releases for the current stable version.
 
 ```bash
-# Install Gateway API CRDs (v1.2.1 - latest stable)
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml
+# Install Gateway API CRDs (v1.5.1 — current as of June 2026)
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
 
 # Verify CRDs are installed
 kubectl get crd | grep gateway.networking.k8s.io
@@ -124,14 +140,16 @@ Expected output should include:
 
 ### Step 2: Install Envoy Gateway
 
-Envoy Gateway is installed using kubectl (Helm installation has repository issues as of this writing).
+Envoy Gateway is installed using kubectl. Use the local file matching your target version.
+Check https://github.com/envoyproxy/gateway/releases for the current stable version.
 
 ```bash
-# Install Envoy Gateway controller (v1.2.4) from local file
-kubectl apply -f controller/envoy-gateway-v1.2.4-install.yaml
+# Install Envoy Gateway controller from local file (v1.5.1 — current as of June 2026)
+kubectl apply -f controller/envoy-gateway-v1.5.1-install.yaml
 
-# Alternative: Install from GitHub (if you don't have the local file)
-# kubectl apply -f https://github.com/envoyproxy/gateway/releases/download/v1.2.4/install.yaml
+# To download a newer version for future clusters:
+# curl -fsSL https://github.com/envoyproxy/gateway/releases/download/vX.Y.Z/install.yaml \
+#   -o controller/envoy-gateway-vX.Y.Z-install.yaml
 
 # Verify controller is running
 kubectl get pods -n envoy-gateway-system
@@ -141,7 +159,9 @@ kubectl get pods -n envoy-gateway-system
 # - eg-gateway-helm-certgen-<hash> pod in Completed status
 ```
 
-**Note**: The install.yaml may show one error about CRD annotations being too large. This is harmless - all necessary resources are still created.
+**Note**: The Envoy Gateway install.yaml bundles its own Gateway API CRD versions. When
+applied after a newer standard-install.yaml, you will see annotation-size or conflict errors.
+These are harmless — all necessary resources are created successfully.
 
 Now create the GatewayClass (this tells Envoy Gateway to start managing Gateways):
 
@@ -175,7 +195,9 @@ kubectl get svc -n envoy-gateway-system envoy-gateway-nodeport
 ```
 
 Expected:
-- Gateway `weather-gateway` should show PROGRAMMED=True
+- Gateway `weather-gateway` will show `PROGRAMMED=False` with `AddressNotAssigned` — this is
+  normal when using NodePort instead of LoadBalancer. The data plane proxy pod still runs and
+  routes traffic correctly. Confirm the proxy is up: `kubectl get pods -n envoy-gateway-system`
 - Service `envoy-gateway-nodeport` exposed on NodePort 30458
 
 ### Step 4: Deploy HTTPRoutes
@@ -210,12 +232,12 @@ Test each route through the new Gateway API endpoint:
 # From a machine that can reach the cluster
 # Test each hostname by temporarily pointing it to the new port
 
-curl -H "Host: camptonhillsweather.com" http://192.168.100.204:30458/
-curl -H "Host: camptonhillsweather.net" http://192.168.100.204:30458/
-curl -H "Host: napervilleweather.com" http://192.168.100.204:30458/
-curl -H "Host: napervilleweather.net" http://192.168.100.204:30458/
-curl -H "Host: old.sancapweather.com" http://192.168.100.204:30458/
-curl -H "Host: sancapweather.com" http://192.168.100.204:30458/
+curl -H "Host: camptonhillsweather.com" http://<node-ip>:30458/
+curl -H "Host: camptonhillsweather.net" http://<node-ip>:30458/
+curl -H "Host: napervilleweather.com" http://<node-ip>:30458/
+curl -H "Host: napervilleweather.net" http://<node-ip>:30458/
+curl -H "Host: old.sancapweather.com" http://<node-ip>:30458/
+curl -H "Host: sancapweather.com" http://<node-ip>:30458/
 ```
 
 Each should return the expected website content.
@@ -226,8 +248,8 @@ Update Cloudflare tunnel routes **one at a time**:
 
 1. In Cloudflare Zero Trust Dashboard → Access → Tunnels → Your Tunnel
 2. For each Public Hostname route:
-   - **Old**: `http://192.168.100.204:30457`
-   - **New**: `http://192.168.100.204:30458`
+   - **Old cluster**: `http://<old-node-ip>:30457` (or 30458 if already on Gateway API)
+   - **New cluster**: `http://<new-node-ip>:30458`
 3. Save and test the site
 4. If successful, move to next site
 5. If issues occur, revert to port 30457
@@ -392,25 +414,38 @@ Since Cloudflare handles all TLS termination, the Gateway only listens on HTTP p
 To deploy this on a new cluster:
 
 ```bash
-# 1. Install Gateway API CRDs
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml
+# 1. Check latest versions before starting:
+#    Gateway API CRDs: https://github.com/kubernetes-sigs/gateway-api/releases
+#    Envoy Gateway:    https://github.com/envoyproxy/gateway/releases
 
-# 2. Install Envoy Gateway controller from local copy
+# 2. Install Gateway API CRDs (update version as needed)
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
+
+# 3. Download and save the Envoy Gateway install.yaml for the repo
 cd ~/projects/gatewayapi
-kubectl apply -f controller/envoy-gateway-v1.2.4-install.yaml
+curl -fsSL https://github.com/envoyproxy/gateway/releases/download/v1.5.1/install.yaml \
+  -o controller/envoy-gateway-v1.5.1-install.yaml
 
-# 3. Create GatewayClass
+# 4. Install Envoy Gateway
+kubectl apply -f controller/envoy-gateway-v1.5.1-install.yaml
+
+# 5. Create GatewayClass
 kubectl apply -f controller/gatewayclass.yaml
 
-# 4. Deploy your Gateway and routes
+# 6. Deploy Gateway (NodePort 30458) and verify proxy pod is Running
 kubectl apply -f gateway/
+kubectl get pods -n envoy-gateway-system
+
+# 7. Apply kuard route first for end-to-end smoke test
+kubectl apply -f routes/kuard-httproute.yaml
+curl -H "Host: kuard.kozik.net" http://<node-ip>:30458/
+
+# 8. Once verified, apply remaining routes one at a time
+#    (or all at once after kuard smoke test passes)
 kubectl apply -f routes/
 
-# 5. Verify everything is working
-kubectl get gatewayclass
-kubectl get gateway,httproute -A
-
-# 6. Update Cloudflare tunnel to point to port 30458
+# 9. Update Cloudflare tunnel hostnames to point to <node-ip>:30458
+#    Update Cluster History table in this README
 ```
 
 ## Day-to-Day Operations Tutorial
@@ -494,7 +529,7 @@ kubectl apply -f routes/myapp-httproute.yaml
 # Verify
 kubectl get httproute myapp-route -n default
 
-# Add to Cloudflare tunnel pointing to: http://192.168.100.204:30458
+# Add to Cloudflare tunnel pointing to: http://<node-ip>:30458
 ```
 
 That's it! The same Gateway will now route `myapp.example.com` to your new service.
@@ -631,7 +666,7 @@ kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/downloa
 
 # 4. Verify everything still works
 kubectl get gateway,httproute -A
-curl -H "Host: camptonhillsweather.com" http://192.168.100.204:30458/ -I
+curl -H "Host: camptonhillsweather.com" http://<node-ip>:30458/ -I
 ```
 
 #### After Upgrading Kubernetes
@@ -649,7 +684,7 @@ kubectl logs -n envoy-gateway-system deployment/envoy-gateway --tail=50
 # 3. Test all routes
 for host in camptonhillsweather.com napervilleweather.com sancapweather.com; do
   echo "Testing $host..."
-  curl -H "Host: $host" http://192.168.100.204:30458/ -I -s | head -1
+  curl -H "Host: $host" http://<node-ip>:30458/ -I -s | head -1
 done
 
 # 4. (Optional) Upgrade Envoy Gateway if needed
@@ -719,7 +754,7 @@ kubectl logs -n envoy-gateway-system \
 **Test connectivity:**
 ```bash
 # From outside cluster
-curl -H "Host: camptonhillsweather.com" http://192.168.100.204:30458/ -v
+curl -H "Host: camptonhillsweather.com" http://<node-ip>:30458/ -v
 
 # From inside cluster
 kubectl run -it --rm debug --image=curlimages/curl --restart=Never -- \
@@ -947,7 +982,7 @@ kubectl get httproute -n default
 kubectl get pods -n envoy-gateway-system
 
 # Test connectivity
-curl -H "Host: napervilleweather.com" http://192.168.100.204:30458/ -I
+curl -H "Host: napervilleweather.com" http://<node-ip>:30458/ -I
 ```
 
 ### Performance and Scaling
