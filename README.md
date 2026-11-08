@@ -16,8 +16,8 @@ generations — see **Cluster History** below.
 
 | Website | Hostname | Status |
 |---------|----------|--------|
-| Campton Hills Weather (.com) | camptonhillsweather.com | Ready |
-| Campton Hills Weather (.net) | camptonhillsweather.net | Ready |
+| Campton Hills Weather (.com) | camptonhillsweather.com | Retired 2026-11-08 |
+| Campton Hills Weather (.net) | camptonhillsweather.net | Retired 2026-11-08 |
 | Naperville Weather (.com) | napervilleweather.com | Ready |
 | Naperville Weather (.net) | napervilleweather.net | Ready |
 | Sanibel Captiva Weather (old) | old.sancapweather.com | Ready |
@@ -95,8 +95,8 @@ gatewayapi/
 ├── gateway/
 │   └── weather-gateway.yaml              # Gateway resource + NodePort service (port 30458)
 ├── routes/                                # HTTPRoute resources
-│   ├── chwcom-httproute.yaml
-│   ├── chwnet-httproute.yaml
+│   ├── chwcom-httproute.yaml      # RETIRED (commented out)
+│   ├── chwnet-httproute.yaml      # RETIRED (commented out)
 │   ├── kuard-httproute.yaml               # hello-world sanity check (kuard.kozik.net)
 │   ├── nwcom-httproute.yaml
 │   ├── nwnet-httproute.yaml
@@ -566,8 +566,8 @@ spec:
 **File organization:**
 ```bash
 routes/
-├── chwcom-httproute.yaml        # Weather sites
-├── chwnet-httproute.yaml
+├── chwcom-httproute.yaml        # RETIRED (commented out)
+├── chwnet-httproute.yaml        # RETIRED (commented out)
 ├── nwcom-httproute.yaml
 ├── myapp-httproute.yaml         # Your new app
 ├── blog-httproute.yaml          # Another app
