@@ -18,7 +18,7 @@ generations — see **Cluster History** below.
 |---------|----------|--------|
 | Campton Hills Weather (.com) | camptonhillsweather.com | Retired 2026-11-08 |
 | Campton Hills Weather (.net) | camptonhillsweather.net | Retired 2026-11-08 |
-| Naperville Weather (.com) | napervilleweather.com | Ready |
+| Naperville Weather (.com) | napervilleweather.com | Ready (served by nwrtlsdr since 2026-12-03; route in k8sNwRtlSdr.com) |
 | Naperville Weather (.net) | napervilleweather.net | Retired 2026-12-02 (now WeeWX/DivumWX, outside the cluster) |
 | Sanibel Captiva Weather (old) | old.sancapweather.com | Ready |
 | Sanibel Captiva Weather | sancapweather.com | Ready |
@@ -98,7 +98,6 @@ gatewayapi/
 │   ├── chwcom-httproute.yaml      # RETIRED (commented out)
 │   ├── chwnet-httproute.yaml      # RETIRED (commented out)
 │   ├── kuard-httproute.yaml               # hello-world sanity check (kuard.kozik.net)
-│   ├── nwcom-httproute.yaml
 │   ├── phpmyadmin-httproute.yaml
 │   ├── scwcom-httproute.yaml
 │   ├── scwvuecom-httproute.yaml
